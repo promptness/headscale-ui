@@ -2,9 +2,9 @@ name: Release
 
 # Push a tag like v1.2.3 (or v1.2.3-rc.1) to test, cross-compile the Go executables
 # (mesh-console + hash-password) and attach them, with SHA256SUMS, to a GitHub Release.
-# A manual run publishes when the "tag" input names a tag: an existing tag is published
-# directly, a missing one is created at the selected ref and the resulting tag push runs
-# the release. Without the input the run just produces build artifacts.
+# A manual run publishes when the "tag" input names a tag: a missing tag is created at the
+# selected ref first, then the same run builds and publishes the Release.
+# Without the input the run just produces build artifacts.
 # The multi-arch Docker image is pushed only when Docker Hub secrets are configured.
 on:
   push:
@@ -37,7 +37,6 @@ jobs:
     if: github.event_name == 'workflow_dispatch' && inputs.tag != ''
     runs-on: ubuntu-latest
     outputs:
-      created: ${{ steps.ensure.outputs.created }}
       tag: ${{ steps.ensure.outputs.tag }}
     steps:
       - name: Create the tag when it is missing
@@ -61,7 +60,6 @@ jobs:
             "$api/ref/tags/$tag")
           case "$status" in
             200)
-              echo "created=false" >> "$GITHUB_OUTPUT"
               ;;
             404)
               curl -fsSL -X POST \
@@ -70,8 +68,7 @@ jobs:
                 -H "X-GitHub-Api-Version: 2022-11-28" \
                 "$api/refs" \
                 -d "{\"ref\":\"refs/tags/$tag\",\"sha\":\"$GITHUB_SHA\"}"
-              echo "created=true" >> "$GITHUB_OUTPUT"
-              echo "::notice::created tag $tag at $GITHUB_SHA; the tag push now runs the release workflow"
+              echo "::notice::created tag $tag at $GITHUB_SHA"
               ;;
             *)
               echo "::error::unexpected status $status while checking tag $tag"
@@ -82,8 +79,7 @@ jobs:
   build:
     name: Test, build and publish GitHub Release
     needs: [ensure-tag]
-    # Skipped when this run just created the tag: the resulting tag push does the real work.
-    if: always() && (needs.ensure-tag.result == 'skipped' || needs.ensure-tag.outputs.created == 'false')
+    # A tag created with GITHUB_TOKEN does not trigger a new run, so this run publishes itself.
     runs-on: ubuntu-latest
     outputs:
       tag: ${{ steps.meta.outputs.tag }}
